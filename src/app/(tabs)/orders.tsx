@@ -3,6 +3,7 @@ import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Button,
   FlatList,
   RefreshControl,
   SafeAreaView,
@@ -111,6 +112,7 @@ export default function OrdersScreen() {
           </View>
         )}
       />
+      <Button title="Sign out" onPress={() => supabase?.auth.signOut()} />
     </SafeAreaView>
   );
 }
