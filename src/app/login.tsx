@@ -21,37 +21,99 @@ export default function Login() {
     if (error) Alert.alert('Sign up failed', error.message);
   }
 
-  async function signInWithGoogle() {
-    if (!supabase) return Alert.alert('Not configured', supabaseConfigError);
+  
+async function signInWithGoogle() {
+  if (!supabase) {
+    return Alert.alert('Not configured', supabaseConfigError);
+  }
 
-    const redirectTo = Linking.createURL('/');
-    console.log('Google redirectTo:', redirectTo); // must match a Redirect URL in Supabase
+  try {
+    // Generate an explicit mobile callback URL
+    const redirectTo = Linking.createURL('auth/callback', {
+      scheme: 'restaurantapp',
+    });
+
+    console.log('Google redirect URL:', redirectTo);
 
     const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo, skipBrowserRedirect: true },
-    });
-    if (error || !data?.url) return Alert.alert('Google sign in failed', error?.message ?? 'No URL');
+  provider: 'google',
+  options: {
+    redirectTo,
+    skipBrowserRedirect: true,
+  },
+});
 
-    const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-    if (result.type !== 'success') return; // user cancelled
+console.log('Supabase OAuth response:', { data, error });
 
-    // Tokens come back in the URL fragment (implicit flow) or a ?code= (PKCE)
-    const [base, fragment] = result.url.split('#');
-    const params = new URLSearchParams(fragment ?? base.split('?')[1] ?? '');
+if (error) {
+  console.error('OAuth Error:', error.message);
+  Alert.alert('Google OAuth Error', error.message);
+  return;
+}
 
-    const accessToken = params.get('access_token');
-    const refreshToken = params.get('refresh_token');
-    const code = params.get('code');
+if (!data?.url) {
+  console.error('Google OAuth URL is missing!');
+  Alert.alert('Error', 'Supabase did not return an OAuth URL.');
+  return;
+}
 
-    const { error: sessionError } = accessToken && refreshToken
-      ? await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
-      : code
-        ? await supabase.auth.exchangeCodeForSession(code)
-        : { error: new Error('No tokens returned') };
+console.log('Google OAuth URL:', data.url);
 
-    if (sessionError) Alert.alert('Google sign in failed', sessionError.message);
+    if (error) throw error;
+
+    if (!data?.url) {
+      throw new Error('Google authentication URL was not returned.');
+    }
+
+    // Open Google's authentication page
+    const result = await WebBrowser.openAuthSessionAsync(
+      data.url,
+      redirectTo
+    );
+
+    if (result.type !== 'success') {
+      console.log('Google authentication cancelled:', result.type);
+      return;
+    }
+
+    console.log('Google callback URL:', result.url);
+
+    // Read both query parameters and URL fragment
+    const callbackUrl = new URL(result.url);
+
+    const code = callbackUrl.searchParams.get('code');
+    const accessToken = callbackUrl.searchParams.get('access_token');
+    const refreshToken = callbackUrl.searchParams.get('refresh_token');
+
+    // Complete Supabase authentication
+    let sessionError;
+
+    if (code) {
+      const response = await supabase.auth.exchangeCodeForSession(code);
+      sessionError = response.error;
+    } else if (accessToken && refreshToken) {
+      const response = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      sessionError = response.error;
+    } else {
+      throw new Error('No authorization code or tokens returned.');
+    }
+
+    if (sessionError) throw sessionError;
+
+    console.log('Google sign-in completed successfully!');
+  } catch (error: any) {
+    console.error('Google sign-in error:', error);
+
+    Alert.alert(
+      'Google sign-in failed',
+      error.message || 'Something went wrong.'
+    );
   }
+}
+
 
   return (
     <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 12 }}>
